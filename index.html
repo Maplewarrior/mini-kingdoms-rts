@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mini Kingdoms RTS</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#17251b;color:#f3f4e8;font:16px system-ui,sans-serif}
+main{max-width:1000px;margin:auto;padding:18px}.top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+h1{margin:0;font-size:26px}.resources{display:flex;gap:10px;margin:14px 0}.resource{background:#263b2b;border:1px solid #46634b;border-radius:10px;padding:10px 16px;flex:1;text-align:center}
+canvas{width:100%;height:auto;display:block;border:2px solid #536b48;border-radius:12px;background:#7db65b;cursor:pointer}
+.controls{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}
+button{border:0;border-radius:9px;padding:12px 8px;font-weight:700;background:#e2d9b9;color:#263322;cursor:pointer}
+button:hover{filter:brightness(1.08)}button:disabled{opacity:.45;cursor:not-allowed}.action{background:#32854e;color:white}
+#log{padding:10px;background:#263b2b;border-radius:8px;min-height:42px}
+.hp{display:flex;justify-content:space-between;margin:8px 0;font-size:13px}.bar{height:9px;background:#492c2c;border-radius:10px;overflow:hidden}.bar span{display:block;height:100%;background:#e55b56}
+@media(max-width:600px){.controls{grid-template-columns:repeat(2,1fr)}.resource{padding:8px 4px}}
+</style>
+</head>
+<body><main>
+<div class="top"><h1>🏰 Mini Kingdoms RTS</h1><div id="status">⚔️ Battle in progress</div></div>
+<div class="resources">
+<div class="resource">🪙 Gold <b id="gold">120</b></div><div class="resource">🌲 Wood <b id="wood">80</b></div><div class="resource">👥 Army <b id="pop">2/12</b></div>
+</div>
+<canvas id="map" width="900" height="470" aria-label="RTS battlefield"></canvas>
+<div class="hp"><span>🔵 Your castle: <b id="hp">500</b> HP</span><span>🔴 Enemy castle: <b id="ehp">500</b> HP</span></div>
+<div class="bar"><span id="enemybar" style="width:100%"></span></div>
+<div class="controls">
+<button id="worker">🧑‍🌾 Recruit Worker<br>50 gold</button>
+<button id="soldier">⚔️ Recruit Soldier<br>70 gold, 20 wood</button>
+<button id="archer">🏹 Recruit Archer<br>60 gold, 35 wood</button>
+<button id="farm">🌾 Build Farm<br>40 wood (+4 pop)</button>
+<button class="action" id="attack">⚔️ Attack Enemy Castle</button>
+<button id="defend">🛡️ Defend Castle</button>
+<button id="restart">↻ Restart Game</button>
+</div>
+<div id="log">Recruit troops, then send them to destroy the enemy castle. Workers gather resources over time.</div>
+<p style="color:#b9c9b5;font-size:13px">Tip: Click one of your units on the map to select it. Click elsewhere to give it a move order. Attack mode sends your fighters toward the enemy.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id),canvas=$('map'),ctx=canvas.getContext('2d');
+let game,units,enemies,trees,mines,selected,mode,ended,last=0,enemySpawn=0;
+function makeUnit(team,type,x,y){return {team,type,x,y,hp:type==='soldier'?75:50,tx:x,ty:y,cd:0}}
+function reset(){
+ game={gold:120,wood:80,max:12,hp:500,ehp:500,workers:2};units=[makeUnit('b','worker',145,280),makeUnit('b','worker',175,310)];enemies=[makeUnit('r','soldier',730,270),makeUnit('r','soldier',750,310)];
+ trees=Array.from({length:20},(_,i)=>({x:35+(i*173)%820,y:30+(i*83)%400}));mines=[{x:270,y:140},{x:450,y:355},{x:610,y:120}];selected=null;mode='defend';ended=false;enemySpawn=0;$('log').textContent='Your workers are ready. Recruit an army!';render();
+}
+function say(t){$('log').textContent=t}
+function recruit(type){
+ if(ended)return;let cost={worker:[50,0],soldier:[70,20],archer:[60,35],farm:[0,40]}[type];
+ if(game.gold<cost[0]||game.wood<cost[1]||units.length>=game.max){say('Not enough resources or population space.');return}
+ game.gold-=cost[0];game.wood-=cost[1];
+ if(type==='farm'){game.max+=4;say('Farm built! Population increased.')}
+ else{game[type+'s']=(game[type+'s']||0)+1;units.push(makeUnit('b',type,150+Math.random()*35,270+Math.random()*45));say(type+' recruited!')}
+ render();
+}
+function tick(dt){
+ if(ended)return;game.gold+=game.workers*.55*dt;game.wood+=game.workers*.28*dt;enemySpawn+=dt;
+ if(enemySpawn>12){enemySpawn=0;if(enemies.length<14)enemies.push(makeUnit('r','soldier',730,240+Math.random()*130))}
+ for(let u of units){
+  u.cd-=dt;
+  if(u.type==='worker'&& !selected){u.tx=235+Math.sin(performance.now()/1200+u.x)*30;u.ty=230+Math.cos(performance.now()/1300+u.y)*55}
+  else if(mode==='attack'&&u.type!=='worker'){u.tx=670;u.ty=220+Math.random()*100}
+  u.x+=(u.tx-u.x)*Math.min(1,dt*.9);u.y+=(u.ty-u.y)*Math.min(1,dt*.9);
+  if(u.type!=='worker'&&mode==='attack'&&u.x>570&&u.cd<=0){game.ehp-=u.type==='archer'?14:9;u.cd=1.1}
+  if(mode==='defend'&&u.type!=='worker'&&u.x<230&&enemies.length&&u.cd<=0){enemies[0].hp-=u.type==='archer'?22:14;u.cd=1}
+ }
+ for(let e of enemies){e.tx=mode==='attack'?570:230;e.ty=250+Math.random()*80;e.x+=(e.tx-e.x)*dt*.1;e.y+=(e.ty-e.y)*dt*.1;e.cd-=dt;if(e.x<270&&e.cd<=0){game.hp-=8;e.cd=1.5}}
+ enemies=enemies.filter(e=>e.hp>0);
+ if(game.ehp<=0){game.ehp=0;ended=true;say('🏆 Victory! You destroyed the enemy castle!')}
+ if(game.hp<=0){game.hp=0;ended=true;say('💀 Your castle has fallen. Restart and try again.')}
+ render();
+}
+function castle(x,y,color,flip=false){ctx.save();ctx.translate(x,y);if(flip)ctx.scale(-1,1);
+ ctx.fillStyle='#69543b';ctx.fillRect(-38,-52,76,76);ctx.fillStyle=color;ctx.fillRect(-46,-76,28,38);ctx.fillRect(18,-76,28,38);ctx.fillRect(-12,-90,24,40);
+ ctx.fillStyle='#d7c5a1';ctx.fillRect(-30,-43,60,10);ctx.fillStyle='#34291e';ctx.fillRect(-11,-28,22,28);
+ ctx.fillStyle=color;for(let x of [-46,18]){ctx.beginPath();ctx.moveTo(x,-76);ctx.lineTo(x+14,-96);ctx.lineTo(x+28,-76);ctx.fill()}ctx.restore()}
+function draw(){
+ ctx.clearRect(0,0,900,470);ctx.fillStyle='#7db65b';ctx.fillRect(0,0,900,470);
+ for(let i=0;i<18;i++){ctx.fillStyle=i%2?'#85bf63':'#73ac55';ctx.beginPath();ctx.ellipse((i*137)%900,(i*79)%470,80,45,0,0,7);ctx.fill()}
+ ctx.fillStyle='#a5d27c';ctx.beginPath();ctx.moveTo(0,205);ctx.bezierCurveTo(220,100,480,360,900,190);ctx.lineTo(900,260);ctx.bezierCurveTo(450,420,200,190,0,270);ctx.fill();
+ for(let t of trees){ctx.fillStyle='#63442b';ctx.fillRect(t.x-5,t.y,10,22);ctx.fillStyle='#286b35';ctx.beginPath();ctx.arc(t.x,t.y,20,0,7);ctx.fill();ctx.fillStyle='#3e8845';ctx.beginPath();ctx.arc(t.x-7,t.y-8,12,0,7);ctx.fill()}
+ for(let m of mines){ctx.fillStyle='#77766b';ctx.beginPath();ctx.arc(m.x,m.y,20,0,7);ctx.fill();for(let i=0;i<5;i++){ctx.fillStyle='#ffdb4d';ctx.beginPath();ctx.arc(m.x-10+i*5,m.y-4+(i%2)*9,4,0,7);ctx.fill()}}
+ castle(105,290,'#3b85df');castle(795,290,'#d84949',true);
+ ctx.font='bold 16px system-ui';ctx.fillStyle='white';ctx.fillText('BLUE KINGDOM',35,30);ctx.fillText('RED EMPIRE',730,30);
+ for(let u of [...units,...enemies]){ctx.fillStyle=u.team==='b'?'#226ac1':'#b52e32';ctx.beginPath();ctx.arc(u.x,u.y,15,0,7);ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();ctx.fillStyle='#fff';ctx.fillRect(u.x-12,u.y-22,24,5);ctx.fillStyle='#60e16c';ctx.fillRect(u.x-12,u.y-22,24*Math.max(0,u.hp/75),5);ctx.font='21px sans-serif';ctx.textAlign='center';ctx.fillText(u.type==='worker'?'🧑‍🌾':u.type==='archer'?'🏹':'⚔️',u.x,u.y+8);if(selected===u){ctx.strokeStyle='#ffef68';ctx.beginPath();ctx.arc(u.x,u.y,22,0,7);ctx.stroke()}}
+}
+function render(){$('gold').textContent=Math.floor(game.gold);$('wood').textContent=Math.floor(game.wood);$('pop').textContent=units.length+'/'+game.max;$('hp').textContent=Math.ceil(game.hp);$('ehp').textContent=Math.ceil(game.ehp);$('enemybar').style.width=Math.max(0,game.ehp/5)+'%';$('status').textContent=ended?(game.ehp===0?'🏆 Victory':'💀 Defeat'):'⚔️ Battle in progress';$('attack').disabled=ended||!units.some(u=>u.type!=='worker');draw()}
+canvas.addEventListener('click',e=>{let b=canvas.getBoundingClientRect(),x=(e.clientX-b.left)*900/b.width,y=(e.clientY-b.top)*470/b.height;selected=units.find(u=>Math.hypot(u.x-x,u.y-y)<26)||null;if(selected){say('Unit selected. Click another spot to move it.')}else if(selected===null){let moved=units.filter(u=>u.type!=='worker');if(moved.length){moved.forEach((u,i)=>{u.tx=x+i*18;u.ty=y+i*16});say('Move order issued!')}}draw()});
+$('worker').onclick=()=>recruit('worker');$('soldier').onclick=()=>recruit('soldier');$('archer').onclick=()=>recruit('archer');$('farm').onclick=()=>recruit('farm');$('attack').onclick=()=>{mode='attack';selected=null;say('Your fighters are marching on the enemy castle!')};$('defend').onclick=()=>{mode='defend';selected=null;say('Your army is defending your castle.')};$('restart').onclick=reset;
+function frame(t){let dt=Math.min((t-last)/1000,.05);last=t;tick(dt);requestAnimationFrame(frame)}reset();requestAnimationFrame(frame);
+</script></body></html>
